@@ -2,6 +2,14 @@
 
 Apple-style key mapping for the entire Kreo Swarm 75 on macOS, with customizable modifiers, navigation keys, media shortcuts, and Fn layers.
 
+## Set up on macOS
+
+Leave the Swarm 75 in **Windows mode**. In macOS, go to **System Settings →
+Keyboard → Keyboard Shortcuts → Modifier Keys** and select your Swarm or its
+receiver. Set **Option Key → Command** and **Command Key → Option**. This puts
+Command on the Alt key beside the space bar and Option on the Windows key.
+[Modifier setup and top-row guide](docs/restore-apple-top-row.md#swap-command-and-option-in-macos)
+
 ## Upstream and credits
 
 This project is a fork of Kreo Keyboard Lab. Thanks to `shreyasvinaya` for the

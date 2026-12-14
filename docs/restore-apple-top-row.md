@@ -4,11 +4,26 @@ This is the layout tested on macOS with the Swarm 75 in **Windows mode** over th
 **2.4 GHz USB receiver**. Tapping F1–F12 sends a system or media action. Holding
 Fn sends standard F1–F12. The wired USB-C connection has its own keymap.
 
+## Swap Command and Option in macOS
+
+Use this swap with the stock modifier assignments in Windows mode. It puts
+Command on the Alt key beside the space bar and Option on the Windows key.
+
+1. Connect the Swarm in the mode you plan to use. On your Mac, open **System Settings → Keyboard → Keyboard Shortcuts → Modifier Keys**.
+2. In **Select keyboard**, choose the Swarm. Over 2.4 GHz it may appear as **2.4G Wireless Receiver**.
+3. Set **Option Key** to **Command** and **Command Key** to **Option**, then click **Done**.
+4. Press the physical **Alt+Tab** to confirm it switches Mac apps.
+
+macOS saves the swap for the selected keyboard on this Mac. Check the setting
+again when switching between the receiver and USB-C or setting up another Mac.
+[Apple’s Modifier Keys guide](https://support.apple.com/en-tm/guide/mac-help/mchlp1011/mac)
+
 ## Where the settings live
 
 | Location | Contents |
 | --- | --- |
 | Keyboard onboard memory | The active base and Fn keymaps. A factory reset restores the factory assignments. |
+| macOS Modifier Keys settings | The Command and Option swap for the selected keyboard on this Mac. |
 | [`.kreo-kontrol-state/profiles.json`](../.kreo-kontrol-state/profiles.json) | Desktop app snapshots. The app saves both key layers and replays the base layer, lighting, and supported macros. |
 | `captures/swarm75-wireless-*-trial.json` and `captures/swarm75-wireless-direct-f*.json` | Local before-and-after tables from the original trials. Git ignores these JSON files. |
 
@@ -16,7 +31,8 @@ The commands below recreate the layout from factory settings using
 [`kreo-kontrol-fn-trial`](../src/kreo_kontrol/tools/fn_trial.py) and save fresh
 backups. They cover the top row. The last wireless capture also has a separate
 base-layer assignment from **Right Control** to **Right Command**
-(`0x00800000`). The saved desktop profiles currently record Right Control.
+(`0x00800000`). With the macOS swap active, that Command assignment acts as
+Option. The saved desktop profiles currently record Right Control.
 
 ## Reapply on 2.4 GHz
 
