@@ -60,6 +60,8 @@ CUSTOM_LIGHT_WRITE_COMMAND = b"\x06\x00\x00\x01\x00\x7a\x01"
 WIRELESS_PROFILE_READ_COMMAND = 68
 WIRELESS_LIGHT_TABLE_READ_COMMAND = 73
 WIRELESS_CUSTOM_LIGHT_READ_COMMAND = 66
+WIRELESS_KEYS_READ_COMMAND = 65
+WIRELESS_KEYS_WRITE_COMMAND = 1
 WIRELESS_PROFILE_WRITE_COMMAND = 4
 WIRELESS_LIGHT_TABLE_WRITE_COMMAND = 9
 WIRELESS_CUSTOM_LIGHT_WRITE_COMMAND = 2
@@ -114,16 +116,20 @@ MODIFIER_MASK_TO_LABEL: dict[int, str] = {
 }
 
 MEDIA_ACTIONS: dict[int, tuple[str, str, str]] = {
+    0x0200006F: ("display_brightness_up", "Display Brightness Up", "System"),
+    0x02000070: ("display_brightness_down", "Display Brightness Down", "System"),
     0x020000B5: ("media_next", "Next Track", "Media"),
     0x020000B6: ("media_previous", "Previous Track", "Media"),
     0x020000B7: ("media_stop", "Stop", "Media"),
     0x020000CD: ("media_play_pause", "Play / Pause", "Media"),
+    0x020000CF: ("dictation", "Dictation", "System"),
     0x020000E2: ("media_mute", "Mute", "Media"),
     0x020000E9: ("media_volume_up", "Volume Up", "Media"),
     0x020000EA: ("media_volume_down", "Volume Down", "Media"),
     0x02000183: ("media_calculator", "Calculator", "System"),
     0x0200018A: ("media_mail", "Mail", "System"),
     0x02000194: ("media_browser", "Browser", "System"),
+    0x02000221: ("spotlight", "Spotlight", "System"),
 }
 
 MOUSE_ACTIONS: dict[int, tuple[str, str, str]] = {
@@ -616,9 +622,8 @@ def map_logical_id_to_ui_key(logical_id: str) -> tuple[str, str]:
 def load_swarm75_led_map() -> list[ReceiverLedMapKey]:
     asset_path = (
         Path(__file__).resolve().parents[3]
-        / "kreo_website_dump"
-        / "kontrol.kreo-tech.com"
-        / "assets"
+        / "frontend"
+        / "public"
         / "keyboard"
         / "swarm75"
         / "meta"
@@ -1297,6 +1302,71 @@ class BytechLightingController:
         with self._open_device() as device:
             return self._read_key_records(device)
 
+    def read_keymap_tables(self, *, wireless: bool = False) -> tuple[bytes, bytes]:
+        connection = self._open_receiver_device() if wireless else self._open_device()
+        with connection as device:
+            return self._read_complete_keymap(device, wireless=wireless)
+
+    def write_keymap_trial(
+        self, *, baseline: tuple[bytes, bytes], replacement: bytes, layer: int,
+        wireless: bool = False,
+    ) -> None:
+        if layer not in (0, 1):
+            raise LightingProtocolError("the trial requires layer 0 or 1")
+        if any(len(table) != KEYMAP_PAYLOAD_SIZE for table in (*baseline, replacement)):
+            raise LightingProtocolError("the trial requires complete keymap layers")
+        original = baseline[layer]
+        changed_slots = sum(
+            original[offset : offset + 4] != replacement[offset : offset + 4]
+            for offset in range(0, KEYMAP_PAYLOAD_SIZE, 4)
+        )
+        if changed_slots != 1:
+            raise LightingProtocolError("the trial must change exactly one keymap record")
+        expected = (replacement, baseline[1]) if layer == 0 else (baseline[0], replacement)
+
+        connection = self._open_receiver_device() if wireless else self._open_device()
+        with connection as device:
+            if self._read_complete_keymap(device, wireless=wireless) != baseline:
+                raise LightingProtocolError("keymap differs from the trial baseline")
+            try:
+                if wireless:
+                    self._receiver_send_chunked_command(
+                        device=device, command=WIRELESS_KEYS_WRITE_COMMAND,
+                        payload=replacement, keymap_layer=layer,
+                    )
+                else:
+                    self._write_key_records_for_layer(
+                        device, layer=layer, records=parse_key_records(replacement)
+                    )
+                if not wireless:
+                    actual = self._read_complete_keymap(device, wireless=False)
+            except (LightingHardwareUnavailableError, LightingProtocolError, OSError) as exc:
+                raise LightingProtocolError(
+                    f"layer {layer} write could not be verified: {exc}"
+                ) from exc
+
+        if wireless:
+            # Reopen the receiver to discard queued write acknowledgments before reading.
+            try:
+                actual = self.read_keymap_tables(wireless=True)
+            except LightingProtocolError:
+                actual = self.read_keymap_tables(wireless=True)
+        if actual != expected:
+            raise LightingProtocolError("base or Fn table differs from the expected read-back")
+
+    def _read_complete_keymap(
+        self, device: HidFeatureDevice, *, wireless: bool
+    ) -> tuple[bytes, bytes]:
+        if wireless:
+            return (
+                self._receiver_read_keymap_table(device, layer=0),
+                self._receiver_read_keymap_table(device, layer=1),
+            )
+        return (
+            self._read_wired_keymap_table(device, layer=0, require_complete=True),
+            self._read_wired_keymap_table(device, layer=1, require_complete=True),
+        )
+
     def read_keymap(self) -> KeymapPayload:
         try:
             with self._open_device() as device:
@@ -1314,7 +1384,7 @@ class BytechLightingController:
     ) -> KeymapPayload:
         if any(edit.get("fn_raw_value") is not None for edit in edits.values()):
             raise LightingProtocolError(
-                "FN-layer remapping is not verified on this keyboard yet"
+                "Use kreo-kontrol-fn-trial for onboard Fn-layer edits"
             )
 
         try:
@@ -2100,14 +2170,23 @@ class BytechLightingController:
         *,
         layer: int,
     ) -> list[BytechKeyRecord]:
-        command = bytes([0x83, 0x00, layer & 0xFF, 0x01, 0x00, 0xF8, 0x01])
+        return parse_key_records(self._read_wired_keymap_table(device, layer=layer))
+
+    def _read_wired_keymap_table(
+        self, device: HidFeatureDevice, *, layer: int, require_complete: bool = False
+    ) -> bytes:
+        size = 8 + KEYMAP_PAYLOAD_SIZE
+        # The layer is the first byte after the opcode.
+        command = KEYS_READ_COMMAND[:1] + bytes([layer]) + KEYS_READ_COMMAND[2:]
         response = self._exchange_command(
             device=device,
             command=command,
             response_length=FEATURE_REPORT_SIZE,
-            min_response_length=8,
+            min_response_length=size if require_complete else 8,
         )
-        return parse_key_records(response[8:])
+        if require_complete and response[1:8] != command:
+            raise LightingProtocolError(f"unexpected wired response header for layer {layer}")
+        return response[8:size]
 
     def _write_key_records_for_layer(
         self,
@@ -2117,7 +2196,7 @@ class BytechLightingController:
         records: list[BytechKeyRecord],
     ) -> None:
         payload = build_key_records_payload(records)
-        command = bytes([0x03, 0x00, layer & 0xFF, 0x01, 0x00, 0xF8, 0x01])
+        command = bytes([0x03, layer, 0x00, 0x01, 0x00, 0xF8, 0x01])
         self._send_command(device, command + payload)
 
     def _write_profile(self, device: HidFeatureDevice, profile: bytes) -> None:
@@ -2191,14 +2270,25 @@ class BytechLightingController:
         *,
         layer: int,
     ) -> list[BytechKeyRecord]:
+        return parse_key_records(self._receiver_read_keymap_table(device, layer=layer))
+
+    def _receiver_read_keymap_table(self, device: HidFeatureDevice, *, layer: int) -> bytes:
+        # Wireless reports carry the layer in the high nibble of the length byte.
+        query = bytes([WIRELESS_KEYS_READ_COMMAND, 0, 0, layer << 4]).ljust(
+            WIRELESS_REPORT_SIZE - 1, b"\x00"
+        )
+        checksum = (WIRELESS_REPORT_ID + sum(query)) & 0xFF
         payload = self._receiver_read_packet_sequence(
             device=device,
-            command=65,
-            response_command=65,
+            command=WIRELESS_KEYS_READ_COMMAND,
+            response_command=WIRELESS_KEYS_READ_COMMAND,
             expected_size=KEYMAP_PAYLOAD_SIZE,
-            query_payload=bytes([65, layer & 0xFF, 0, 0, 0, 0, 0]),
+            query_payload=query + bytes([checksum]),
+            response_layer=layer,
         )
-        return parse_key_records(payload)
+        if len(payload) != KEYMAP_PAYLOAD_SIZE:
+            raise LightingProtocolError(f"incomplete wireless keymap layer {layer}")
+        return payload
 
     def _receiver_write_key_records_for_layer(
         self,
@@ -2210,7 +2300,7 @@ class BytechLightingController:
         payload = bytes([layer & 0xFF, 0, 0, 0, 0, 0, *build_key_records_payload(records)])
         self._receiver_send_chunked_command(
             device=device,
-            command=1,
+            command=WIRELESS_KEYS_WRITE_COMMAND,
             payload=payload,
         )
 
@@ -2273,6 +2363,7 @@ class BytechLightingController:
         response_command: int,
         expected_size: int,
         query_payload: bytes | None = None,
+        response_layer: int | None = None,
     ) -> bytes:
         self._receiver_send_query(
             device,
@@ -2292,7 +2383,16 @@ class BytechLightingController:
             payload = packet[1:] if packet[0] == WIRELESS_REPORT_ID else packet
             if len(payload) < 5 or payload[0] != response_command:
                 continue
-            total_packets = payload[1]
+            if response_layer is not None:
+                if len(payload) != WIRELESS_REPORT_SIZE or payload[3] >> 4 != response_layer:
+                    continue
+                checksum = (WIRELESS_REPORT_ID + sum(payload[:-1])) & 0xFF
+                if payload[-1] != checksum or payload[3] & 0x0F != WIRELESS_PACKET_CHUNK_SIZE:
+                    continue
+            packet_count = payload[1] & 0x7F
+            if payload[2] >= packet_count or total_packets not in (None, packet_count):
+                continue
+            total_packets = packet_count
             packets[payload[2]] = payload[4:-1]
         assembled = b"".join(packets[index] for index in range(total_packets or 0))
         return assembled[:expected_size]
@@ -2311,6 +2411,7 @@ class BytechLightingController:
         device: HidFeatureDevice,
         command: int,
         payload: bytes,
+        keymap_layer: int | None = None,
     ) -> None:
         total_chunks = max(
             1,
@@ -2324,13 +2425,39 @@ class BytechLightingController:
                 [*chunk, *([0] * (WIRELESS_PACKET_CHUNK_SIZE - len(chunk)))]
             )
             length_byte = len(chunk)
-            if index == total_chunks - 1 and len(chunk) == WIRELESS_PACKET_CHUNK_SIZE:
+            if keymap_layer is not None:
+                length_byte |= keymap_layer << 4
+            elif index == total_chunks - 1 and len(chunk) == WIRELESS_PACKET_CHUNK_SIZE:
                 length_byte = 2
             body = bytes([command, total_chunks & 0xFF, index & 0xFF, length_byte, *padded_chunk])
             checksum = (WIRELESS_REPORT_ID + sum(body)) & 0xFF
-            bytes_sent = device.write(bytes([WIRELESS_REPORT_ID, *body, checksum]))
-            if bytes_sent <= 0:
+            report = bytes([WIRELESS_REPORT_ID, *body, checksum])
+            if keymap_layer is not None:
+                self._receiver_send_keymap_chunk(device, report)
+            elif device.write(report) <= 0:
                 raise LightingHardwareUnavailableError("failed to send receiver chunk to keyboard")
+
+    def _receiver_send_keymap_chunk(self, device: HidFeatureDevice, report: bytes) -> None:
+        for _ in range(3):
+            if device.write(report) != len(report):
+                raise LightingHardwareUnavailableError("failed to send keymap chunk to keyboard")
+            if self._receiver_keymap_chunk_acknowledged(device, report):
+                return
+        raise LightingProtocolError(f"receiver did not acknowledge keymap chunk {report[3]}")
+
+    def _receiver_keymap_chunk_acknowledged(self, device: HidFeatureDevice, report: bytes) -> bool:
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            reply = bytes(device.read(64, 50))
+            if len(reply) == WIRELESS_REPORT_SIZE:
+                reply = bytes([WIRELESS_REPORT_ID]) + reply
+            if (
+                len(reply) == len(report)
+                and reply[:5] == report[:5]
+                and sum(reply[:-1]) & 0xFF == reply[-1]
+            ):
+                return True
+        return False
 
     def _verify_receiver_state(
         self,

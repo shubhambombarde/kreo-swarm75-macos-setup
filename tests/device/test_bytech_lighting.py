@@ -92,7 +92,7 @@ def build_macro_group(
     return bytes(payload)
 
 
-def build_receiver_packets(command: int, payload: bytes) -> list[bytes]:
+def build_receiver_packets(command: int, payload: bytes, *, layer: int = 0) -> list[bytes]:
     packets: list[bytes] = []
     chunk_size = 14
     total_packets = max(1, (len(payload) + chunk_size - 1) // chunk_size)
@@ -100,28 +100,17 @@ def build_receiver_packets(command: int, payload: bytes) -> list[bytes]:
         start = index * chunk_size
         chunk = payload[start : start + chunk_size]
         padded_chunk = bytes([*chunk, *([0] * (chunk_size - len(chunk)))])
-        packets.append(
-            bytes(
-                [
-                    0x13,
-                    command,
-                    total_packets,
-                    index,
-                    len(chunk) if len(chunk) > 0 else 2,
-                    *padded_chunk,
-                    0,
-                ]
-            )
-        )
+        header = [0x13, command, total_packets, index, layer << 4 | len(chunk)]
+        packet = bytes([*header, *padded_chunk])
+        packets.append(packet + bytes([sum(packet) & 0xFF]))
     return packets
 
 
 def load_swarm75_led_map() -> list[dict[str, object]]:
     led_map_path = (
         Path(__file__).resolve().parents[2]
-        / "kreo_website_dump"
-        / "kontrol.kreo-tech.com"
-        / "assets"
+        / "frontend"
+        / "public"
         / "keyboard"
         / "swarm75"
         / "meta"
@@ -602,7 +591,7 @@ def test_read_keymap_decodes_base_and_fn_assignments() -> None:
     device = FakeHidDevice(
         responses=[
             wrap_keys_response(b"\x83\x00\x00\x01\x00\xf8\x01", base_payload),
-            wrap_keys_response(b"\x83\x00\x01\x01\x00\xf8\x01", fn_payload),
+            wrap_keys_response(b"\x83\x01\x00\x01\x00\xf8\x01", fn_payload),
         ]
     )
     controller = BytechLightingController(
@@ -628,15 +617,22 @@ def test_read_keymap_decodes_base_and_fn_assignments() -> None:
     assert esc_base_action["label"] == "Esc"
     assert esc_fn_action["label"] == "F1"
     assert right_opt_base_action["raw_value"] == 0x00400000
+    assert device.sent_reports[1][:8] == b"\x05\x83\x01\x00\x01\x00\xf8\x01"
 
 
-def test_apply_keymap_rejects_combined_base_and_fn_layer_edits_until_verified() -> None:
-    base_before = build_keymap_payload({220: 0x00400000})
-    fn_before = build_keymap_payload({220: 0})
+@pytest.mark.parametrize("base_was_preserved", [True, False])
+def test_wired_fn_trial_checks_both_tables(base_was_preserved: bool) -> None:
+    base = build_keymap_payload({296: 68})
+    original = build_keymap_payload({296: 0x020000EA, 320: 0x020000E9})
+    trial = build_keymap_payload({296: 0x020000E9, 320: 0x020000E9})
+    base_header = b"\x83\x00\x00\x01\x00\xf8\x01"
+    fn_header = b"\x83\x01\x00\x01\x00\xf8\x01"
     device = FakeHidDevice(
         responses=[
-            wrap_keys_response(b"\x83\x00\x00\x01\x00\xf8\x01", base_before),
-            wrap_keys_response(b"\x83\x00\x01\x01\x00\xf8\x01", fn_before),
+            wrap_keys_response(base_header, base),
+            wrap_keys_response(fn_header, original),
+            wrap_keys_response(base_header, base if base_was_preserved else trial),
+            wrap_keys_response(fn_header, trial),
         ]
     )
     controller = BytechLightingController(
@@ -644,7 +640,67 @@ def test_apply_keymap_rejects_combined_base_and_fn_layer_edits_until_verified() 
         device_factory=lambda: device,
     )
 
-    with pytest.raises(LightingProtocolError, match="FN-layer remapping is not verified"):
+    if base_was_preserved:
+        controller.write_keymap_trial(baseline=(base, original), replacement=trial, layer=1)
+    else:
+        with pytest.raises(LightingProtocolError, match="differs from the expected read-back"):
+            controller.write_keymap_trial(baseline=(base, original), replacement=trial, layer=1)
+
+    assert device.sent_reports[2][:8] == b"\x05\x03\x01\x00\x01\x00\xf8\x01"
+    assert device.sent_reports[2][8:512] == trial
+    assert len(device.sent_reports) == 5
+
+
+@pytest.mark.parametrize("layer", [0, 1])
+def test_wireless_keymap_trial_encodes_layer_in_each_packet(layer: int) -> None:
+    base = build_keymap_payload({56: 58})
+    original = build_keymap_payload({56: 0x02000194})
+    trial = build_keymap_payload({56: 0x02000070})
+    device = FakeWirelessHidDevice(
+        responses=[
+            *build_receiver_packets(65, base),
+            *build_receiver_packets(65, base),  # Delayed packets from the base query.
+            *build_receiver_packets(65, original, layer=1),
+            *build_receiver_packets(1, trial, layer=layer),
+            *build_receiver_packets(65, trial if layer == 0 else base),
+            *build_receiver_packets(65, trial if layer == 1 else original, layer=1),
+        ],
+    )
+    controller = BytechLightingController(
+        receiver_path=b"test-receiver", device_factory=lambda: device
+    )
+
+    controller.write_keymap_trial(
+        baseline=(base, original), replacement=trial, layer=layer, wireless=True
+    )
+
+    writes = [packet for packet in device.writes if packet[1] == 1]
+    assert len(writes) == 36
+    assert [packet[3] for packet in writes] == list(range(36))
+    expected_length = (layer << 4) | 14
+    assert all(
+        packet[4] == expected_length and sum(packet[:-1]) & 0xFF == packet[-1]
+        for packet in writes
+    )
+    assert b"".join(packet[5:-1] for packet in writes) == trial
+    assert device.writes[1][:5] == b"\x13\x41\x00\x00\x10"
+
+
+def test_apply_keymap_rejects_combined_base_and_fn_layer_edits() -> None:
+    base_before = build_keymap_payload({220: 0x00400000})
+    fn_before = build_keymap_payload({220: 0})
+    device = FakeHidDevice(
+        responses=[
+            wrap_keys_response(b"\x83\x00\x00\x01\x00\xf8\x01", base_before),
+            wrap_keys_response(b"\x83\x01\x00\x01\x00\xf8\x01", fn_before),
+        ]
+    )
+    controller = BytechLightingController(
+        device_path=b"test-device",
+        device_factory=lambda: device,
+    )
+
+    with pytest.raises(LightingProtocolError, match="Use kreo-kontrol-fn-trial"):
         controller.apply_keymap(
             {
                 "right_opt": {
@@ -665,9 +721,9 @@ def test_apply_keymap_with_base_only_edit_writes_base_layer_only() -> None:
     device = FakeHidDevice(
         responses=[
             wrap_keys_response(b"\x83\x00\x00\x01\x00\xf8\x01", base_before),
-            wrap_keys_response(b"\x83\x00\x01\x01\x00\xf8\x01", fn_before),
+            wrap_keys_response(b"\x83\x01\x00\x01\x00\xf8\x01", fn_before),
             wrap_keys_response(b"\x83\x00\x00\x01\x00\xf8\x01", base_after),
-            wrap_keys_response(b"\x83\x00\x01\x01\x00\xf8\x01", fn_after),
+            wrap_keys_response(b"\x83\x01\x00\x01\x00\xf8\x01", fn_after),
         ]
     )
     controller = BytechLightingController(
@@ -685,17 +741,17 @@ def test_apply_keymap_with_base_only_edit_writes_base_layer_only() -> None:
     right_opt_base_action = cast(dict[str, object], right_opt["base_action"])
     assert right_opt_base_action["raw_value"] == 0x00800000
     assert device.sent_reports[2][:8] == b"\x05\x03\x00\x00\x01\x00\xf8\x01"
-    assert all(report[:8] != b"\x05\x03\x00\x01\x01\x00\xf8\x01" for report in device.sent_reports)
+    assert all(report[:4] != b"\x05\x03\x01\x00" for report in device.sent_reports)
 
 
-def test_apply_keymap_rejects_fn_layer_edits_until_protocol_is_verified() -> None:
+def test_apply_keymap_directs_fn_layer_edits_to_trial_command() -> None:
     device = FakeHidDevice(responses=[])
     controller = BytechLightingController(
         device_path=b"test-device",
         device_factory=lambda: device,
     )
 
-    with pytest.raises(LightingProtocolError, match="FN-layer remapping is not verified"):
+    with pytest.raises(LightingProtocolError, match="Use kreo-kontrol-fn-trial"):
         controller.apply_keymap({"right_opt": {"fn_raw_value": 0x020000CD}})
 
 
