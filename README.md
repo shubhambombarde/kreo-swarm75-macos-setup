@@ -2,6 +2,15 @@
 
 Apple-style key mapping for the entire Kreo Swarm 75 on macOS, with customizable modifiers, navigation keys, media shortcuts, and Fn layers.
 
+## Upstream and credits
+
+This project is a fork of Kreo Keyboard Lab. Thanks to `shreyasvinaya` for the
+original desktop configurator and Bytech HID integration. [Upstream repository](https://github.com/shreyasvinaya/kreo-macos)
+
+This fork adds verified onboard Fn-layer writes over USB-C and 2.4 GHz, a
+key-swapping tool for Apple-style behavior, and a
+[factory-reset guide for the 2.4 GHz layout](docs/restore-apple-top-row.md).
+
 ## Configurator Foundation
 
 The Python side owns HID access, supported-device discovery, transport helpers, and a loopback-only FastAPI app. The frontend is a Bun + React + Vite UI with a hardware-centric diagnostics surface that can grow into profile, macro, keymap, and RGB editors.
