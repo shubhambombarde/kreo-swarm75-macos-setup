@@ -24,7 +24,7 @@ again when switching between the receiver and USB-C or setting up another Mac.
 | --- | --- |
 | Keyboard onboard memory | The active base and Fn keymaps. A factory reset restores the factory assignments. |
 | macOS Modifier Keys settings | The Command and Option swap for the selected keyboard on this Mac. |
-| [`.kreo-kontrol-state/profiles.json`](../.kreo-kontrol-state/profiles.json) | Desktop app snapshots. The app saves both key layers and replays the base layer, lighting, and supported macros. |
+| [`.kreo-kontrol-state/profiles.json`](../.kreo-kontrol-state/profiles.json) | Desktop app snapshots. **Apple-style macOS (2.4 GHz)** applies both key layers and static white lighting at the lowest lit setting. |
 | `captures/swarm75-wireless-*-trial.json` and `captures/swarm75-wireless-direct-f*.json` | Local before-and-after tables from the original trials. Git ignores these JSON files. |
 
 The commands below recreate the layout from factory settings using
@@ -32,9 +32,12 @@ The commands below recreate the layout from factory settings using
 backups. They cover the top row. The last wireless capture also has a separate
 base-layer assignment from **Right Control** to **Right Command**
 (`0x00800000`). With the macOS swap active, that Command assignment acts as
-Option. The saved desktop profiles currently record Right Control.
+Option. The Apple-style profile includes this assignment.
 
 ## Reapply on 2.4 GHz
+
+In the desktop app, apply **Apple-style macOS (2.4 GHz)** with the receiver
+connected. To rebuild the top row manually, use the steps below.
 
 1. Connect the receiver and put the keyboard in 2.4 GHz mode. Use Windows mode. Holding Fn+Q for about three seconds toggles the keyboard between Windows and Mac modes.
 2. From the project root, run `uv run kreo-kontrol-fn-trial --wireless inspect`. After a factory reset, the base row shows standard F1–F12 and the Fn row shows the factory shortcuts. Start from that layout. Running `swap` again on an already swapped key reverses it.

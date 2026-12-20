@@ -1,5 +1,5 @@
 {
-  "active_snapshot_id": "5a230a33-caf2-48d4-b22d-dfbeb4df0aa1",
+  "active_snapshot_id": "ff14546e-b5df-402c-9af9-432e2aad86fa",
   "snapshots": [
     {
       "snapshot_id": "63663a71-178d-4611-84ec-bc149a95f730",
@@ -1275,6 +1275,350 @@
           "end": {
             "base_raw_value": 77,
             "fn_raw_value": 77
+          }
+        }
+      }
+    },
+    {
+      "snapshot_id": "ff14546e-b5df-402c-9af9-432e2aad86fa",
+      "name": "Apple-style macOS (2.4 GHz)",
+      "updated_at": "2026-12-16T06:32:08.623234+00:00",
+      "lighting": {
+        "mode": "static",
+        "brightness": 25,
+        "color": "#ffffff",
+        "keys": {}
+      },
+      "keymap": {
+        "onboard_transport": "wireless_receiver",
+        "assignments": {
+          "esc": {
+            "base_raw_value": 41,
+            "fn_raw_value": 117440516
+          },
+          "f1": {
+            "base_raw_value": 33554544,
+            "fn_raw_value": 58
+          },
+          "f2": {
+            "base_raw_value": 33554543,
+            "fn_raw_value": 59
+          },
+          "f3": {
+            "base_raw_value": 86528,
+            "fn_raw_value": 60
+          },
+          "f4": {
+            "base_raw_value": 33554977,
+            "fn_raw_value": 61
+          },
+          "f5": {
+            "base_raw_value": 33554639,
+            "fn_raw_value": 62
+          },
+          "f6": {
+            "base_raw_value": 33554615,
+            "fn_raw_value": 63
+          },
+          "f7": {
+            "base_raw_value": 33554614,
+            "fn_raw_value": 64
+          },
+          "f8": {
+            "base_raw_value": 33554637,
+            "fn_raw_value": 65
+          },
+          "f9": {
+            "base_raw_value": 33554613,
+            "fn_raw_value": 66
+          },
+          "f10": {
+            "base_raw_value": 33554658,
+            "fn_raw_value": 67
+          },
+          "f11": {
+            "base_raw_value": 33554666,
+            "fn_raw_value": 68
+          },
+          "f12": {
+            "base_raw_value": 33554665,
+            "fn_raw_value": 69
+          },
+          "print_screen": {
+            "base_raw_value": 70,
+            "fn_raw_value": 134217728
+          },
+          "`": {
+            "base_raw_value": 53,
+            "fn_raw_value": 134676480
+          },
+          "1": {
+            "base_raw_value": 30,
+            "fn_raw_value": 117440517
+          },
+          "2": {
+            "base_raw_value": 31,
+            "fn_raw_value": 117440518
+          },
+          "3": {
+            "base_raw_value": 32,
+            "fn_raw_value": 117440519
+          },
+          "4": {
+            "base_raw_value": 33,
+            "fn_raw_value": 117440520
+          },
+          "5": {
+            "base_raw_value": 34,
+            "fn_raw_value": 0
+          },
+          "6": {
+            "base_raw_value": 35,
+            "fn_raw_value": 0
+          },
+          "7": {
+            "base_raw_value": 36,
+            "fn_raw_value": 0
+          },
+          "8": {
+            "base_raw_value": 37,
+            "fn_raw_value": 0
+          },
+          "9": {
+            "base_raw_value": 38,
+            "fn_raw_value": 0
+          },
+          "0": {
+            "base_raw_value": 39,
+            "fn_raw_value": 0
+          },
+          "-": {
+            "base_raw_value": 45,
+            "fn_raw_value": 134283264
+          },
+          "=": {
+            "base_raw_value": 46,
+            "fn_raw_value": 134348800
+          },
+          "backspace": {
+            "base_raw_value": 42,
+            "fn_raw_value": 0
+          },
+          "tab": {
+            "base_raw_value": 43,
+            "fn_raw_value": 0
+          },
+          "q": {
+            "base_raw_value": 20,
+            "fn_raw_value": 117440525
+          },
+          "w": {
+            "base_raw_value": 26,
+            "fn_raw_value": 0
+          },
+          "e": {
+            "base_raw_value": 8,
+            "fn_raw_value": 0
+          },
+          "r": {
+            "base_raw_value": 21,
+            "fn_raw_value": 0
+          },
+          "t": {
+            "base_raw_value": 23,
+            "fn_raw_value": 0
+          },
+          "y": {
+            "base_raw_value": 28,
+            "fn_raw_value": 0
+          },
+          "u": {
+            "base_raw_value": 24,
+            "fn_raw_value": 0
+          },
+          "i": {
+            "base_raw_value": 12,
+            "fn_raw_value": 0
+          },
+          "o": {
+            "base_raw_value": 18,
+            "fn_raw_value": 0
+          },
+          "p": {
+            "base_raw_value": 19,
+            "fn_raw_value": 0
+          },
+          "[": {
+            "base_raw_value": 47,
+            "fn_raw_value": 0
+          },
+          "]": {
+            "base_raw_value": 48,
+            "fn_raw_value": 0
+          },
+          "\\": {
+            "base_raw_value": 49,
+            "fn_raw_value": 0
+          },
+          "caps": {
+            "base_raw_value": 57,
+            "fn_raw_value": 0
+          },
+          "a": {
+            "base_raw_value": 4,
+            "fn_raw_value": 0
+          },
+          "s": {
+            "base_raw_value": 22,
+            "fn_raw_value": 0
+          },
+          "d": {
+            "base_raw_value": 7,
+            "fn_raw_value": 0
+          },
+          "f": {
+            "base_raw_value": 9,
+            "fn_raw_value": 0
+          },
+          "g": {
+            "base_raw_value": 10,
+            "fn_raw_value": 117440522
+          },
+          "h": {
+            "base_raw_value": 11,
+            "fn_raw_value": 0
+          },
+          "j": {
+            "base_raw_value": 13,
+            "fn_raw_value": 0
+          },
+          "k": {
+            "base_raw_value": 14,
+            "fn_raw_value": 0
+          },
+          "l": {
+            "base_raw_value": 15,
+            "fn_raw_value": 0
+          },
+          ";": {
+            "base_raw_value": 51,
+            "fn_raw_value": 0
+          },
+          "'": {
+            "base_raw_value": 52,
+            "fn_raw_value": 0
+          },
+          "enter": {
+            "base_raw_value": 40,
+            "fn_raw_value": 0
+          },
+          "left_shift": {
+            "base_raw_value": 131072,
+            "fn_raw_value": 0
+          },
+          "z": {
+            "base_raw_value": 29,
+            "fn_raw_value": 0
+          },
+          "x": {
+            "base_raw_value": 27,
+            "fn_raw_value": 0
+          },
+          "c": {
+            "base_raw_value": 6,
+            "fn_raw_value": 0
+          },
+          "v": {
+            "base_raw_value": 25,
+            "fn_raw_value": 0
+          },
+          "b": {
+            "base_raw_value": 5,
+            "fn_raw_value": 0
+          },
+          "n": {
+            "base_raw_value": 17,
+            "fn_raw_value": 0
+          },
+          "m": {
+            "base_raw_value": 16,
+            "fn_raw_value": 0
+          },
+          ",": {
+            "base_raw_value": 54,
+            "fn_raw_value": 0
+          },
+          ".": {
+            "base_raw_value": 55,
+            "fn_raw_value": 0
+          },
+          "/": {
+            "base_raw_value": 56,
+            "fn_raw_value": 0
+          },
+          "right_shift": {
+            "base_raw_value": 2097152,
+            "fn_raw_value": 0
+          },
+          "left_ctrl": {
+            "base_raw_value": 65536,
+            "fn_raw_value": 0
+          },
+          "left_cmd": {
+            "base_raw_value": 524288,
+            "fn_raw_value": 117440513
+          },
+          "left_opt": {
+            "base_raw_value": 262144,
+            "fn_raw_value": 0
+          },
+          "space": {
+            "base_raw_value": 44,
+            "fn_raw_value": 117440529
+          },
+          "right_opt": {
+            "base_raw_value": 4194304,
+            "fn_raw_value": 0
+          },
+          "fn": {
+            "base_raw_value": 218103808,
+            "fn_raw_value": 218103808
+          },
+          "right_ctrl": {
+            "base_raw_value": 8388608,
+            "fn_raw_value": 0
+          },
+          "up": {
+            "base_raw_value": 82,
+            "fn_raw_value": 134414592
+          },
+          "left": {
+            "base_raw_value": 80,
+            "fn_raw_value": 134480384
+          },
+          "down": {
+            "base_raw_value": 81,
+            "fn_raw_value": 134414848
+          },
+          "right": {
+            "base_raw_value": 79,
+            "fn_raw_value": 134480128
+          },
+          "delete": {
+            "base_raw_value": 76,
+            "fn_raw_value": 73
+          },
+          "page_up": {
+            "base_raw_value": 75,
+            "fn_raw_value": 71
+          },
+          "page_down": {
+            "base_raw_value": 78,
+            "fn_raw_value": 72
+          },
+          "end": {
+            "base_raw_value": 77,
+            "fn_raw_value": 74
           }
         }
       }

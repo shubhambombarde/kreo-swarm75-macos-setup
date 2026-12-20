@@ -349,11 +349,14 @@ def test_receiver_session_is_marked_configurable() -> None:
     assert controller.configurable() is True
 
 
-def test_lighting_apply_endpoint_uses_injected_controller() -> None:
+def test_lighting_apply_endpoint_uses_injected_controller(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
 
     client = TestClient(
-        create_app(lighting_controller=cast(LightingController, FakeLightingController()))
+        create_app(
+            lighting_controller=cast(LightingController, FakeLightingController()),
+            saved_profiles_path=tmp_path / "profiles.json",
+        )
     )
 
     response = client.post(
@@ -383,11 +386,14 @@ def test_per_key_lighting_endpoint_uses_injected_controller() -> None:
     assert payload["keys"][0]["color"] == "#ff0000"
 
 
-def test_per_key_lighting_apply_endpoint_uses_injected_controller() -> None:
+def test_per_key_lighting_apply_endpoint_uses_injected_controller(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
 
     client = TestClient(
-        create_app(lighting_controller=cast(LightingController, FakeLightingController()))
+        create_app(
+            lighting_controller=cast(LightingController, FakeLightingController()),
+            saved_profiles_path=tmp_path / "profiles.json",
+        )
     )
 
     response = client.post(
@@ -656,12 +662,13 @@ def test_wireless_keymap_trial_encodes_layer_in_each_packet(layer: int) -> None:
     base = build_keymap_payload({56: 58})
     original = build_keymap_payload({56: 0x02000194})
     trial = build_keymap_payload({56: 0x02000070})
+    wire_table = trial + bytes(6) + b"\x5a\xa5"
     device = FakeWirelessHidDevice(
         responses=[
             *build_receiver_packets(65, base),
             *build_receiver_packets(65, base),  # Delayed packets from the base query.
             *build_receiver_packets(65, original, layer=1),
-            *build_receiver_packets(1, trial, layer=layer),
+            *build_receiver_packets(1, wire_table, layer=layer),
             *build_receiver_packets(65, trial if layer == 0 else base),
             *build_receiver_packets(65, trial if layer == 1 else original, layer=1),
         ],
@@ -675,15 +682,44 @@ def test_wireless_keymap_trial_encodes_layer_in_each_packet(layer: int) -> None:
     )
 
     writes = [packet for packet in device.writes if packet[1] == 1]
-    assert len(writes) == 36
-    assert [packet[3] for packet in writes] == list(range(36))
-    expected_length = (layer << 4) | 14
-    assert all(
-        packet[4] == expected_length and sum(packet[:-1]) & 0xFF == packet[-1]
-        for packet in writes
+    assert writes == build_receiver_packets(1, wire_table, layer=layer)
+    assert len(writes) == 37
+    assert device.writes[1][:5] == b"\x13\x41\x01\x00\x10"
+
+
+def test_wireless_onboard_keymap_writes_each_changed_layer_once() -> None:
+    base = build_keymap_payload({56: 58, 80: 59, 220: 0x00400000})
+    fn = build_keymap_payload({56: 0x02000194, 80: 0x02000223})
+    updated_base = build_keymap_payload({56: 0x02000070, 80: 0x0200006F, 220: 0x00400000})
+    updated_fn = build_keymap_payload({56: 58, 80: 59})
+    footer = bytes(6) + b"\x5a\xa5"
+    start = build_receiver_packets(65, base) + build_receiver_packets(65, fn, layer=1)
+    fn_written = build_receiver_packets(65, base) + build_receiver_packets(65, updated_fn, layer=1)
+    fn_write = build_receiver_packets(1, updated_fn + footer, layer=1)
+    base_write = build_receiver_packets(1, updated_base + footer)
+    device = FakeWirelessHidDevice(
+        responses=[
+            *start,
+            *start,
+            *fn_write,
+            *fn_written,
+            *fn_written,
+            *base_write,
+            *build_receiver_packets(65, updated_base),
+            *build_receiver_packets(65, updated_fn, layer=1),
+        ],
     )
-    assert b"".join(packet[5:-1] for packet in writes) == trial
-    assert device.writes[1][:5] == b"\x13\x41\x00\x00\x10"
+    controller = BytechLightingController(
+        path_provider=lambda: (_ for _ in ()).throw(LightingHardwareUnavailableError()),
+        receiver_path=b"test-receiver",
+        device_factory=lambda: device,
+    )
+
+    controller.apply_onboard_keymap(
+        {"f1": (0x02000070, 58), "f2": (0x0200006F, 59)}, transport_kind="wireless_receiver"
+    )
+
+    assert [packet for packet in device.writes if packet[1] == 1] == fn_write + base_write
 
 
 def test_apply_keymap_rejects_combined_base_and_fn_layer_edits() -> None:
@@ -959,10 +995,13 @@ def test_apply_global_lighting_writes_wireless_profile_and_light_table() -> None
     verified_profile = build_profile(mode=1, brightness_level=1)
     verified_light_table = bytearray(light_table)
     verified_light_table[21:24] = bytes([0x12, 0x34, 0x56])
+    wire_color_table = bytes(verified_light_table) + bytes(26) + b"\x5a\xa5" + bytes(4)
     device = FakeWirelessHidDevice(
         responses=[
             *build_receiver_packets(68, bytes(profile)),
             *build_receiver_packets(73, bytes(light_table)),
+            *build_receiver_packets(4, bytes(verified_profile)),
+            *build_receiver_packets(9, wire_color_table),
             *build_receiver_packets(68, bytes(verified_profile)),
             *build_receiver_packets(73, bytes(verified_light_table)),
         ]
@@ -979,7 +1018,11 @@ def test_apply_global_lighting_writes_wireless_profile_and_light_table() -> None
 
     assert state.verification_status == LightingVerificationStatus.VERIFIED
     assert any(write[1] == 4 for write in device.writes)
-    assert any(write[1] == 9 for write in device.writes)
+    assert [write for write in device.writes if write[1] == 9] == build_receiver_packets(
+        9, wire_color_table
+    )
+    assert [write[1] for write in device.writes[:2]] == [68, 73]
+    assert device.opened_paths == [b"wireless-device"] * 3
 
 
 def test_apply_global_lighting_supports_wireless_effect_presets_without_color() -> None:
@@ -988,6 +1031,7 @@ def test_apply_global_lighting_supports_wireless_effect_presets_without_color() 
     device = FakeWirelessHidDevice(
         responses=[
             *build_receiver_packets(68, bytes(initial_profile)),
+            *build_receiver_packets(4, bytes(verified_profile)),
             *build_receiver_packets(68, bytes(verified_profile)),
         ]
     )

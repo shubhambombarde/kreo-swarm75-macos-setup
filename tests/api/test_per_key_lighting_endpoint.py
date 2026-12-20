@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import cast
 
 from fastapi.testclient import TestClient
@@ -72,9 +73,12 @@ def test_per_key_lighting_get_returns_keyboard_colors() -> None:
     assert payload["keys"][0]["color"] == "#ff0000"
 
 
-def test_per_key_lighting_apply_returns_updated_colors() -> None:
+def test_per_key_lighting_apply_returns_updated_colors(tmp_path: Path) -> None:
     client = TestClient(
-        create_app(lighting_controller=cast(LightingController, FakePerKeyLightingController()))
+        create_app(
+            lighting_controller=cast(LightingController, FakePerKeyLightingController()),
+            saved_profiles_path=tmp_path / "profiles.json",
+        )
     )
 
     response = client.post(

@@ -60,6 +60,9 @@ class FakeMacrosController:
     def apply_keymap(self, edits):
         raise NotImplementedError
 
+    def apply_onboard_keymap(self, assignments, *, transport_kind):
+        raise NotImplementedError
+
     def read_macros(self):
         return {
             "supported": True,
