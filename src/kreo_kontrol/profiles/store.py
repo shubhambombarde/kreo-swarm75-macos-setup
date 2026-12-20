@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -18,7 +19,8 @@ from kreo_kontrol.api.models import (
     SavedMacrosSnapshotResponse,
     SavedProfileSnapshotResponse,
 )
-from kreo_kontrol.device.domains.lighting import LightingApplyRequest
+from kreo_kontrol.device.bytech_lighting import LightingProtocolError
+from kreo_kontrol.device.domains.lighting import LightingApplyRequest, LightingVerificationStatus
 
 
 class SavedKeymapAssignment(BaseModel):
@@ -28,6 +30,7 @@ class SavedKeymapAssignment(BaseModel):
 
 class SavedKeymapSnapshot(BaseModel):
     assignments: dict[str, SavedKeymapAssignment]
+    onboard_transport: Literal["vendor_hid", "wireless_receiver"] | None = None
 
 
 class SavedLightingSnapshot(BaseModel):
@@ -125,24 +128,36 @@ class SavedProfilesStore:
         if snapshot is None:
             raise ValueError(f"saved profile {snapshot_id!r} does not exist")
 
-        controller.apply_keymap(
-            {
-                ui_key: {
-                    "base_raw_value": assignment.base_raw_value,
+        if snapshot.keymap.onboard_transport is None:
+            controller.apply_keymap(
+                {
+                    ui_key: {"base_raw_value": assignment.base_raw_value}
+                    for ui_key, assignment in snapshot.keymap.assignments.items()
                 }
-                for ui_key, assignment in snapshot.keymap.assignments.items()
-            }
-        )
+            )
+        else:
+            controller.apply_onboard_keymap(
+                {
+                    ui_key: (assignment.base_raw_value, assignment.fn_raw_value)
+                    for ui_key, assignment in snapshot.keymap.assignments.items()
+                },
+                transport_kind=snapshot.keymap.onboard_transport,
+            )
         if snapshot.lighting.mode == "custom":
             controller.apply_per_key_colors_by_ui_key(snapshot.lighting.keys)
         elif snapshot.lighting.mode == "static":
-            controller.apply_global_lighting(
+            lighting = controller.apply_global_lighting(
                 LightingApplyRequest(
                     mode="static",
                     brightness=snapshot.lighting.brightness,
                     color=snapshot.lighting.color,
                 )
             )
+            if (
+                snapshot.keymap.onboard_transport is not None
+                and lighting.verification_status != LightingVerificationStatus.VERIFIED
+            ):
+                raise LightingProtocolError("could not verify the saved static lighting")
         if snapshot.macros.supported:
             current_macros = controller.read_macros()
             if current_macros["supported"]:
@@ -181,7 +196,7 @@ class SavedProfilesStore:
         """Refresh only the active snapshot's lighting state from the controller."""
 
         document = self.load()
-        snapshot = self._find_active_snapshot(document)
+        snapshot = self._find_active_snapshot(document, controller)
         if snapshot is None:
             return self._to_response(document)
 
@@ -204,7 +219,7 @@ class SavedProfilesStore:
         """Refresh only the active snapshot's keymap state from the controller."""
 
         document = self.load()
-        snapshot = self._find_active_snapshot(document)
+        snapshot = self._find_active_snapshot(document, controller)
         if snapshot is None:
             return self._to_response(document)
 
@@ -216,7 +231,8 @@ class SavedProfilesStore:
                     fn_raw_value=int(entry["fn_action"]["raw_value"]),
                 )
                 for entry in keymap_state["assignments"]
-            }
+            },
+            onboard_transport=snapshot.keymap.onboard_transport,
         )
         snapshot.updated_at = datetime.now(UTC).isoformat()
         self._save(document)
@@ -226,7 +242,7 @@ class SavedProfilesStore:
         """Refresh only the active snapshot's macros state from the controller."""
 
         document = self.load()
-        snapshot = self._find_active_snapshot(document)
+        snapshot = self._find_active_snapshot(document, controller)
         if snapshot is None:
             return self._to_response(document)
 
@@ -242,10 +258,11 @@ class SavedProfilesStore:
     def _find_active_snapshot(
         self,
         document: SavedProfilesDocument,
+        controller,
     ) -> SavedProfileSnapshot | None:
         if document.active_snapshot_id is None:
             return None
-        return next(
+        snapshot = next(
             (
                 snapshot
                 for snapshot in document.snapshots
@@ -253,6 +270,10 @@ class SavedProfilesStore:
             ),
             None,
         )
+        if snapshot is not None and snapshot.keymap.onboard_transport is not None:
+            if controller.transport_kind() != snapshot.keymap.onboard_transport:
+                return None
+        return snapshot
 
     def _capture_snapshot_from_controller(
         self,

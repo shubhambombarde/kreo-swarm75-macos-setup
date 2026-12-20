@@ -8,9 +8,11 @@ from fastapi.testclient import TestClient
 from kreo_kontrol.api.app import create_app
 from kreo_kontrol.device.bytech_lighting import LightingController, LightingProtocolError
 from kreo_kontrol.device.domains.lighting import (
+    LightingApplyRequest,
     LightingState,
     LightingVerificationStatus,
 )
+from kreo_kontrol.profiles.store import SavedProfilesDocument
 
 
 class SavedProfilesController:
@@ -251,6 +253,43 @@ def test_profiles_apply_replays_saved_lighting_and_keymap(tmp_path: Path) -> Non
     }
     assert controller.macro_slots[0]["name"] == "Copy Burst"
     assert apply_response.json()["active_snapshot_id"] == snapshot_id
+
+
+def test_profiles_apply_replays_both_onboard_layers_and_static_lighting(tmp_path: Path) -> None:
+    class OnboardController(SavedProfilesController):
+        onboard_assignments: dict[str, tuple[int, int]] | None = None
+
+        def apply_onboard_keymap(self, assignments, *, transport_kind):
+            assert transport_kind == "wireless_receiver"
+            self.onboard_assignments = assignments
+
+        def apply_global_lighting(self, request: LightingApplyRequest) -> LightingState:
+            state = super().apply_global_lighting(request)
+            state.verification_status = LightingVerificationStatus.VERIFIED
+            return state
+
+    controller = OnboardController()
+    path = tmp_path / "profiles.json"
+    client = TestClient(
+        create_app(
+            lighting_controller=cast(LightingController, controller), saved_profiles_path=path
+        )
+    )
+    client.post("/api/profiles", json={"name": "Apple-style macOS"}).raise_for_status()
+    document = SavedProfilesDocument.model_validate_json(path.read_text())
+    snapshot = document.snapshots[0]
+    snapshot.keymap.onboard_transport = "wireless_receiver"
+    snapshot.lighting.mode = "static"
+    snapshot.lighting.color = "#ffffff"
+    snapshot.lighting.brightness = 25
+    path.write_text(document.model_dump_json())
+
+    response = client.post(f"/api/profiles/{snapshot.snapshot_id}/apply")
+
+    assert response.status_code == 200
+    assert controller.onboard_assignments == {"esc": (10496, 33554658)}
+    assert controller.applied_keymap_edits is None
+    assert (controller.mode, controller.color, controller.brightness) == ("static", "#ffffff", 25)
 
 
 def test_keymap_apply_autosaves_active_snapshot(tmp_path: Path) -> None:
